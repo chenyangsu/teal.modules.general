@@ -327,6 +327,55 @@ testthat::describe("tm_g_response module server behavior", {
       }
     )
   })
+  it("server function computes one-sample goodness-of-fit tests using CDFs and distribution params", {
+    test_data <- within(teal.data::teal_data(), {
+      set.seed(42)
+      df <- data.frame(id = seq_len(100), x = stats::rnorm(100, mean = 5, sd = 2))
+    })
+    teal.data::join_keys(test_data) <- teal.data::join_keys(teal.data::join_key("df", "df", "id"))
+    mod <- tm_g_distribution(
+      dist_var = teal.picks::picks(
+        teal.picks::datasets("df", "df"),
+        teal.picks::variables("x", "x")
+      ),
+      strata_var = NULL,
+      group_var = NULL
+    )
+
+    x_vals <- test_data[["df"]]$x
+    expected_stats <- list(
+      "Kolmogorov-Smirnov (one-sample)" = stats::ks.test(x_vals, "pnorm", mean = 5, sd = 2),
+      "Anderson-Darling (one-sample)" = goftest::ad.test(x_vals, "pnorm", mean = 5, sd = 2),
+      "Cramer-von Mises (one-sample)" = goftest::cvm.test(x_vals, "pnorm", mean = 5, sd = 2)
+    )
+
+    for (test_name in names(expected_stats)) {
+      shiny::testServer(
+        mod$server,
+        args = c(mod$server_args, list(id = "test", data = reactive(test_data))),
+        expr = {
+          session$setInputs(
+            "tabs" = "Histogram",
+            "histogram_plot-bins" = 30,
+            "histogram_plot-statistic" = "Density",
+            "histogram_plot-add_density" = TRUE,
+            "summary_table-roundn" = 2,
+            "ggtheme" = "gray",
+            "t_dist" = "normal",
+            "dist_param1" = 5,
+            "dist_param2" = 2,
+            "test_table-dist_test" = test_name
+          )
+          session$flushReact()
+          out <- test_output()
+          testthat::expect_s4_class(out, "teal_report")
+          tbl <- out[["test_table_data"]]
+          testthat::expect_equal(unname(tbl$statistic), round(unname(expected_stats[[test_name]]$statistic), 3))
+          testthat::expect_equal(unname(tbl$p.value), round(unname(expected_stats[[test_name]]$p.value), 3))
+        }
+      )
+    }
+  })
 })
 
 testthat::describe("tm_g_distribution module ui behavior returns a htmltools tag or taglist", {

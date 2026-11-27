@@ -511,6 +511,17 @@ srv_g_distribution.picks <- function(id,
           )
         }
       }
+      if (!is.null(dist_test) && dist_test %in% c(
+        "Kolmogorov-Smirnov (one-sample)",
+        "Anderson-Darling (one-sample)",
+        "Cramer-von Mises (one-sample)"
+      )) {
+        validate_input(
+          "t_dist",
+          condition = !is.null(input$t_dist),
+          message = "Please select the theoretical distribution."
+        )
+      }
       validate_dist()
       obj
     })
@@ -519,6 +530,8 @@ srv_g_distribution.picks <- function(id,
       data = test_q,
       variables = merged$variables,
       t_dist = reactive(input$t_dist),
+      dist_param1 = reactive(input$dist_param1),
+      dist_param2 = reactive(input$dist_param2),
       decorators = select_decorators(decorators, "Test Table")
     )
 
@@ -980,13 +993,15 @@ srv_g_distribution.picks <- function(id,
   )
 }
 
-.srv_test_table <- function(id, data, variables, t_dist, decorators) {
+.srv_test_table <- function(id, data, variables, t_dist, dist_param1, dist_param2, decorators) {
   moduleServer(id, function(input, output, session) {
     output_q <- eventReactive(
       ignoreNULL = FALSE,
       eventExpr = {
         data()
         input$dist_test
+        dist_param1()
+        dist_param2()
       },
       valueExpr = {
         obj <- data()
@@ -1008,10 +1023,23 @@ srv_g_distribution.picks <- function(id,
           validate(need(all(counts$n > 5), "Please select strata*group with at least 5 observation each."))
         }
 
-        map_dist <- c(normal = "dnorm", lognormal = "dlnorm", gamma = "dgamma", unif = "dunif")
+        if (dist_test %in% c(
+          "Kolmogorov-Smirnov (one-sample)",
+          "Anderson-Darling (one-sample)",
+          "Cramer-von Mises (one-sample)"
+        )) {
+          req(t_dist(), dist_param1(), dist_param2())
+          obj <- within(
+            obj,
+            expr = params <- param_list,
+            param_list = .dist_param_list(t_dist(), dist_param1(), dist_param2())
+          )
+        }
+
+        map_dist <- c(normal = "pnorm", lognormal = "plnorm", gamma = "pgamma", unif = "punif")
         sks_args <- list(
           test = quote(stats::ks.test),
-          args = bquote(append(list(.[[.(d_var)]], .(map_dist[t_dist()])), params)),
+          args = bquote(append(list(.[[.(d_var)]], .(unname(map_dist[t_dist()]))), params)),
           groups = c(g_var, s_var)
         )
         ssw_args <- list(
@@ -1026,12 +1054,12 @@ srv_g_distribution.picks <- function(id,
         )
         sad_args <- list(
           test = quote(goftest::ad.test),
-          args = bquote(append(list(.[[.(d_var)]], .(map_dist[t_dist()])), params)),
+          args = bquote(append(list(.[[.(d_var)]], .(unname(map_dist[t_dist()]))), params)),
           groups = c(g_var, s_var)
         )
         scvm_args <- list(
           test = quote(goftest::cvm.test),
-          args = bquote(append(list(.[[.(d_var)]], .(map_dist[t_dist()])), params)),
+          args = bquote(append(list(.[[.(d_var)]], .(unname(map_dist[t_dist()]))), params)),
           groups = c(g_var, s_var)
         )
         manov_args <- list(
